@@ -178,12 +178,40 @@ erDiagram
 
 ## 4. PDF Ingestion and Hybrid RAG Pipeline
 
+```mermaid
+flowchart LR
+    subgraph Ingest["1. PDF Validation & Ingestion"]
+        P1["Upload PDF"] --> P2["Validate Magic Bytes & SHA-256"]
+        P2 --> P3["PyMuPDF Page Extraction"]
+        P3 --> P4["Page / Section / Clause Chunking"]
+    end
+
+    subgraph Index["2. Incremental Vector Indexing"]
+        P4 --> I1["Prepend Section & Clause Headers"]
+        I1 --> I2{"content_hash Unchanged?"}
+        I2 -->|"Yes"| I3["Skip Embedding (Delete Stale IDs)"]
+        I2 -->|"No"| I4["Embed via nomic-embed-text"]
+        I4 --> I5[("ChromaDB (HNSW Cosine)")]
+    end
+
+    subgraph Retrieve["3. Hybrid Scoring & Filtering"]
+        Q["User Query"] --> R1["Dense Cosine (0.82 weight)"]
+        Q --> R2["Lexical + Section Overlap (0.18 weight)"]
+        I5 --> R1
+        R1 --> R3["Apply -0.15 TOC Dot-Leader Penalty"]
+        R2 --> R3
+        R3 --> R4{"Score >= 0.25?"}
+        R4 -->|"Yes"| R5["Return Cited Excerpts (Doc, Page, Clause)"]
+        R4 -->|"No"| R6["Filter Out Low-Relevance Hits"]
+    end
+```
+
 1. **PDF Validation & Ingestion (`document_service.py`)**: Validates PDF magic bytes/structure, computes SHA-256 hash, stores the original PDF under `data/documents/`, extracts text page-by-page using `PyMuPDF`, and generates page-, section-, and clause-aware `DocumentChunk` rows.
 2. **Incremental Vector Indexing (`rag_service.py`, `vector_store.py`)**:
    - Prepends verified `Section:` and `Clause:` headers before embedding with `nomic-embed-text`.
    - Deduplicates unchanged chunks via `content_hash` and automatically deletes stale chunk IDs from ChromaDB if SQLite chunks change.
 3. **Hybrid Scoring (`_compute_hybrid_score`)**:
-   $$\text{Score} = \text{clamp}\big(0.82 \cdot \text{dense\_cosine} + 0.18 \cdot (0.65 \cdot \text{text\_cov} + 0.35 \cdot \text{section\_cov}) - \text{toc\_penalty},\ 0,\ 1\big)$$
+   - Formula: `Score = clamp(0.82 * dense_cosine + 0.18 * (0.65 * text_cov + 0.35 * section_cov) - toc_penalty, 0.0, 1.0)`
    - Table-of-Contents dot-leader chunks (`......`) receive a `0.15` penalty so actual policy clauses outrank TOC pages.
    - Results below `rag_min_similarity` (`0.25`) are filtered out rather than forcing irrelevant hits.
 
