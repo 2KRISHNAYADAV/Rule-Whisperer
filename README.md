@@ -176,44 +176,96 @@ erDiagram
 
 ---
 
-## 4. PDF Ingestion and Hybrid RAG Pipeline
+## 4. PDF Ingestion & Hybrid RAG Pipeline
+
+The PDF ingestion pipeline transforms banking policy documents into structured, searchable knowledge chunks. It combines document validation, page-level text extraction, incremental vector indexing, and hybrid retrieval to improve the relevance and traceability of retrieved policy clauses.
+
+### Architecture Overview
 
 ```mermaid
-flowchart LR
-    subgraph Ingest["1. PDF Validation & Ingestion"]
-        P1["Upload PDF"] --> P2["Validate Magic Bytes & SHA-256"]
-        P2 --> P3["PyMuPDF Page Extraction"]
-        P3 --> P4["Page / Section / Clause Chunking"]
-    end
-
-    subgraph Index["2. Incremental Vector Indexing"]
-        P4 --> I1["Prepend Section & Clause Headers"]
-        I1 --> I2{"content_hash Unchanged?"}
-        I2 -->|"Yes"| I3["Skip Embedding (Delete Stale IDs)"]
-        I2 -->|"No"| I4["Embed via nomic-embed-text"]
-        I4 --> I5[("ChromaDB (HNSW Cosine)")]
-    end
-
-    subgraph Retrieve["3. Hybrid Scoring & Filtering"]
-        Q["User Query"] --> R1["Dense Cosine (0.82 weight)"]
-        Q --> R2["Lexical + Section Overlap (0.18 weight)"]
-        I5 --> R1
-        R1 --> R3["Apply -0.15 TOC Dot-Leader Penalty"]
-        R2 --> R3
-        R3 --> R4{"Score >= 0.25?"}
-        R4 -->|"Yes"| R5["Return Cited Excerpts (Doc, Page, Clause)"]
-        R4 -->|"No"| R6["Filter Out Low-Relevance Hits"]
-    end
+flowchart TD
+    A[Banking Policy PDF] --> B[PDF Validation]
+    B --> C[SHA-256 Document Hash]
+    C --> D[PyMuPDF Text Extraction]
+    D --> E[Section & Clause Detection]
+    E --> F[Structured DocumentChunks]
+    F --> G[SQLite Storage]
+    F --> H[Content Hash Check]
+    H -->|New or Changed| I[Embedding Generation]
+    I --> J[ChromaDB Vector Index]
+    H -->|Unchanged| K[Skip Re-embedding]
+    J --> L[Hybrid Retrieval]
+    L --> M[Ranked Policy Chunks]
 ```
 
-1. **PDF Validation & Ingestion (`document_service.py`)**: Validates PDF magic bytes/structure, computes SHA-256 hash, stores the original PDF under `data/documents/`, extracts text page-by-page using `PyMuPDF`, and generates page-, section-, and clause-aware `DocumentChunk` rows.
-2. **Incremental Vector Indexing (`rag_service.py`, `vector_store.py`)**:
-   - Prepends verified `Section:` and `Clause:` headers before embedding with `nomic-embed-text`.
-   - Deduplicates unchanged chunks via `content_hash` and automatically deletes stale chunk IDs from ChromaDB if SQLite chunks change.
-3. **Hybrid Scoring (`_compute_hybrid_score`)**:
-   - Formula: `Score = clamp(0.82 * dense_cosine + 0.18 * (0.65 * text_cov + 0.35 * section_cov) - toc_penalty, 0.0, 1.0)`
-   - Table-of-Contents dot-leader chunks (`......`) receive a `0.15` penalty so actual policy clauses outrank TOC pages.
-   - Results below `rag_min_similarity` (`0.25`) are filtered out rather than forcing irrelevant hits.
+### 4.1 Document Validation and Ingestion
+
+**Implementation:** `document_service.py`
+
+The ingestion layer validates and processes source PDFs before making their contents available for retrieval.
+
+- **PDF Validation:** Checks PDF magic bytes and document structure to reject invalid or malformed files.
+- **Document Deduplication:** Computes a SHA-256 hash to identify previously ingested documents.
+- **Original File Storage:** Preserves uploaded PDF files under `data/documents/`.
+- **Text Extraction:** Uses PyMuPDF to extract text page-by-page while retaining page references.
+- **Structured Chunking:** Generates `DocumentChunk` records with page, section, and clause metadata to maintain document context and source traceability.
+
+### 4.2 Incremental Vector Indexing
+
+**Implementation:** `rag_service.py`, `vector_store.py`
+
+Extracted document chunks are converted into vector embeddings and synchronized with ChromaDB.
+
+- **Context Enrichment:** Prepends verified `Section:` and `Clause:` headers to chunk content before embedding. This provides additional structural context to the embedding model.
+- **Embedding Generation:** Uses `nomic-embed-text` to generate semantic vector representations of document chunks.
+- **Content-Based Deduplication:** Uses `content_hash` to detect unchanged chunks and avoid unnecessary embedding generation.
+- **Index Synchronization:** Compares indexed chunks with the current SQLite records and removes stale chunk IDs from ChromaDB when document content changes.
+- **Storage Consistency:** Keeps the SQLite document records and ChromaDB vector index synchronized during document re-ingestion.
+
+### 4.3 Hybrid Retrieval and Scoring
+
+**Implementation:** `_compute_hybrid_score()`
+
+Pure semantic retrieval can return chunks that are conceptually related but lack the exact policy terminology or section context required by a query.
+
+To address this, the pipeline combines dense vector similarity with lexical and structural coverage.
+
+The final hybrid score is calculated as:
+
+$$
+\text{Score} =
+\min\left(1,\max\left(0,\,
+0.82D + 0.18(0.65T + 0.35S) - P
+\right)\right)
+$$
+
+
+Where:
+
+| Variable | Description |
+|---|---|
+| \(D\) | Dense cosine similarity from vector retrieval |
+| \(T\) | Text coverage score |
+| \(S\) | Section coverage score |
+| \(P\) | Table-of-Contents penalty |
+| \(0.82\) | Weight assigned to dense semantic similarity |
+| \(0.18\) | Weight assigned to lexical and structural coverage |
+
+**Scoring Breakdown:**
+
+1. **Semantic Similarity (82%):** Measures how closely the retrieved chunk's embedding matches the query.
+2. **Text Coverage (11.7%):** Contributes 65% of the 18% lexical and structural scoring component.
+3. **Section Coverage (6.3%):** Contributes the remaining 35%, rewarding matches with relevant section context.
+4. **TOC Penalty:** Subtracts `0.15` from chunks identified as Table-of-Contents entries using dot-leader patterns such as `......`.
+5. **Score Clamping:** Restricts the final score to the range `[0, 1]`.
+
+**Retrieval Filtering:**
+
+- Uses a configurable `rag_min_similarity` threshold, with a default value of `0.25`.
+- Discards results scoring below this threshold instead of returning weakly relevant matches.
+- Ranks the remaining chunks using their final hybrid scores.
+
+This approach prioritizes semantically relevant policy clauses while incorporating document terminology and structural context into retrieval.
 
 ### Included Sample Banking Policy PDFs (`sample_banking_policies PDF/`)
 
