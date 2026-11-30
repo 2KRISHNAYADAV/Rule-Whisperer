@@ -20,6 +20,7 @@ class FindingCategory(str, Enum):
     DISABLED_RULE = "disabled_rule"
     PRIORITY_CONFLICT = "priority_conflict"
     INCOMPLETE_AI_TRANSLATION = "incomplete_ai_translation"
+    UNAPPROVED_RAG_RULE = "unapproved_rag_rule"
 
 
 class ValidationFinding(BaseModel):

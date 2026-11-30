@@ -26,6 +26,7 @@ export interface RuleSchema {
   rule_id: string;
   rule_name: string;
   description: string;
+  condition_explanation?: string;
   priority: number;
   conditions: RuleCondition[];
   logical_operator: LogicalOperator;
@@ -183,8 +184,42 @@ export interface DecisionExplanationResponse {
   failed_conditions: string[];
   conflict_detected: boolean;
   explanation_lines: string[];
+  evidence_references?: Array<{
+    rule_id?: string;
+    source_document_name?: string;
+    source_page?: number;
+    source_section?: string;
+    source_clause?: string;
+    source_text?: string;
+    source_chunk_id?: string;
+  }>;
   summary: string;
   evaluated_rules: RuleEvaluationResult[];
+}
+
+export interface DecisionRecordResponse {
+  id: string;
+  policy_id: string;
+  policy_version: number | null;
+  applicant_id: string;
+  sanitized_input: Record<string, unknown>;
+  executed_rule_ids: string[];
+  matched_rule_ids: string[];
+  winning_rule_id: string | null;
+  final_outcome: string;
+  manual_review_required: boolean;
+  rules_manually_approved: boolean;
+  evidence_references: Array<Record<string, unknown>>;
+  reason: string;
+  executed_by: string;
+  created_at: string;
+}
+
+export interface RagGenerateRulesResponse {
+  policy_id: string;
+  query: string;
+  retrieved_evidence: RagSearchHit[];
+  translation: RuleTranslationResponse;
 }
 
 export interface RuleDiffItem {
@@ -243,4 +278,66 @@ export interface DomainSchemaResponse {
   operators: RuleOperator[];
   logical_operators: LogicalOperator[];
   actions: RuleAction[];
+}
+
+export interface PolicyDocumentSummary {
+  id: string;
+  filename: string;
+  content_sha256: string;
+  file_size_bytes: number;
+  page_count: number;
+  chunk_count: number;
+  extraction_status: string;
+  extraction_error: string | null;
+  extractor_used: string;
+  uploaded_by: string;
+  created_at: string;
+  duplicate_of_document_id: string | null;
+}
+
+export interface RagStatusResponse {
+  embedding_model: string;
+  embedding_model_available: boolean;
+  embedding_setup_hint: string | null;
+  collection_name: string;
+  indexed_chunks_count: number;
+  indexed_documents_count: number;
+  total_documents_count: number;
+}
+
+export interface RagIndexResponse {
+  document_id: string;
+  document_name: string;
+  indexed_chunks: number;
+  skipped_existing_chunks: number;
+  deleted_stale_chunks: number;
+  embedding_model: string;
+  status: string;
+}
+
+export interface RagIndexAllResponse {
+  documents_processed: number;
+  total_indexed_chunks: number;
+  total_skipped_chunks: number;
+  results: RagIndexResponse[];
+}
+
+export interface RagSearchHit {
+  chunk_id: string;
+  document_id: string;
+  document_name: string;
+  page_number: number;
+  section_heading: string | null;
+  clause_ref: string | null;
+  score: number;
+  text: string;
+}
+
+export interface RagSearchResponse {
+  query: string;
+  embedding_model: string;
+  total_hits: number;
+  low_relevance_warning: boolean;
+  message: string | null;
+  hits: RagSearchHit[];
 }

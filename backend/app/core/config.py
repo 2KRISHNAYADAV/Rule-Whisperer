@@ -5,6 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BASE_DIR = Path(__file__).resolve().parents[3]
 DATA_DIR = BASE_DIR / "data"
 GENERATED_DATA_DIR = DATA_DIR / "generated"
+DOCUMENTS_DIR = DATA_DIR / "documents"
+CHROMA_DIR = DATA_DIR / "chroma"
 
 
 class Settings(BaseSettings):
@@ -14,7 +16,9 @@ class Settings(BaseSettings):
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen3.5:2b"
-    ollama_timeout_seconds: int = 90
+    ollama_embed_model: str = "nomic-embed-text"
+    ollama_timeout_seconds: int = 180
+    rag_min_similarity: float = 0.25
 
     default_user: str = "analyst@rulewhisperer.local"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

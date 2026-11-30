@@ -1,14 +1,23 @@
 import React from "react";
-import { Check, FileSearch, X } from "lucide-react";
-import type { ApplicantDecisionResult, DecisionExplanationResponse } from "../types";
+import { BookOpen, Check, ClipboardCheck, FileSearch, X } from "lucide-react";
+import type { ApplicantDecisionResult, DecisionExplanationResponse, DecisionRecordResponse } from "../types";
 import { OutcomeBadge } from "./Badge";
 
 interface Props {
   selectedResult: ApplicantDecisionResult | null;
   explanation: DecisionExplanationResponse | null;
+  decisionRecords?: DecisionRecordResponse[];
+  onExecuteAudit?: () => Promise<void>;
+  executingAudit?: boolean;
 }
 
-export function DecisionExplanationView({ selectedResult, explanation }: Props) {
+export function DecisionExplanationView({
+  selectedResult,
+  explanation,
+  decisionRecords = [],
+  onExecuteAudit,
+  executingAudit,
+}: Props) {
   const applicant = explanation?.applicant ?? selectedResult?.applicant;
   const outcome = explanation?.final_outcome ?? selectedResult?.final_outcome;
   const evaluatedRules = explanation?.evaluated_rules ?? selectedResult?.evaluated_rules ?? [];
@@ -38,6 +47,17 @@ export function DecisionExplanationView({ selectedResult, explanation }: Props) 
         </div>
 
         <div className="flex items-center gap-3">
+          {onExecuteAudit && (
+            <button
+              type="button"
+              disabled={executingAudit}
+              onClick={onExecuteAudit}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#142A3A] hover:bg-[#1e3d54] disabled:opacity-50 text-white text-xs font-medium rounded cursor-pointer"
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" />
+              {executingAudit ? "Recording..." : "Execute & Record Audit"}
+            </button>
+          )}
           <div className="text-right">
             <div className="text-[11px] uppercase text-slate-500">Final Outcome</div>
             <OutcomeBadge outcome={outcome} />
@@ -98,6 +118,26 @@ export function DecisionExplanationView({ selectedResult, explanation }: Props) 
         ))}
       </div>
 
+      {explanation?.evidence_references && explanation.evidence_references.length > 0 && (
+        <div className="p-4 border border-[#287C79]/30 bg-[#287C79]/5 rounded space-y-2.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#287C79] flex items-center gap-1.5">
+            <BookOpen className="w-3.5 h-3.5" /> Supporting Banking Policy Evidence ({explanation.evidence_references.length})
+          </h3>
+          {explanation.evidence_references.map((ev, idx) => (
+            <div key={idx} className="bg-white border border-slate-200 rounded p-3 text-xs space-y-1">
+              <div className="font-mono font-semibold text-[#142A3A]">
+                {ev.rule_id} ← {ev.source_document_name} · Page {ev.source_page}
+                {ev.source_section ? ` · ${ev.source_section}` : ""}
+                {ev.source_clause ? ` · Clause ${ev.source_clause}` : ""}
+              </div>
+              {ev.source_text && (
+                <p className="text-slate-600 text-[11px] line-clamp-3">{ev.source_text}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="space-y-2.5">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
           Evaluated Rules ({evaluatedRules.length})
@@ -146,6 +186,40 @@ export function DecisionExplanationView({ selectedResult, explanation }: Props) 
           ))}
         </div>
       </div>
+
+      {decisionRecords.length > 0 && (
+        <div className="space-y-2 pt-2 border-t border-slate-200">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+            Recorded Decision Audit History ({decisionRecords.length})
+          </h3>
+          <div className="overflow-x-auto border border-slate-200 rounded">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#F1F5F7] border-b border-slate-200 text-[11px] uppercase text-slate-600">
+                  <th className="py-1.5 px-2.5">Applicant</th>
+                  <th className="py-1.5 px-2.5">Outcome</th>
+                  <th className="py-1.5 px-2.5">Winning Rule</th>
+                  <th className="py-1.5 px-2.5">Evidence Refs</th>
+                  <th className="py-1.5 px-2.5">Approved</th>
+                  <th className="py-1.5 px-2.5">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {decisionRecords.slice(0, 15).map((rec) => (
+                  <tr key={rec.id}>
+                    <td className="py-1.5 px-2.5 font-mono">{rec.applicant_id}</td>
+                    <td className="py-1.5 px-2.5"><OutcomeBadge outcome={rec.final_outcome} /></td>
+                    <td className="py-1.5 px-2.5 font-mono">{rec.winning_rule_id || "—"}</td>
+                    <td className="py-1.5 px-2.5 font-mono">{rec.evidence_references.length}</td>
+                    <td className="py-1.5 px-2.5 font-mono">{rec.rules_manually_approved ? "Yes" : "No"}</td>
+                    <td className="py-1.5 px-2.5 font-mono text-slate-500">{new Date(rec.created_at).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 from typing import Any
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -114,8 +115,14 @@ def create_policy(db: Session, payload: PolicyCreate) -> PolicyResponse:
     return policy_to_response(policy)
 
 
-def list_policies(db: Session) -> list[PolicyResponse]:
-    rows = db.query(Policy).order_by(Policy.updated_at.desc()).all()
+def list_policies(db: Session, limit: int = 50, offset: int = 0) -> list[PolicyResponse]:
+    rows = (
+        db.query(Policy)
+        .order_by(Policy.updated_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
     return [policy_to_response(p) for p in rows]
 
 
@@ -126,7 +133,28 @@ def get_policy_or_404(db: Session, policy_id: str) -> Policy:
     return policy
 
 
-def update_draft(db: Session, policy_id: str, payload: PolicyDraftUpdate) -> PolicyResponse:
+def _substantive_rule_signature(r_dict: dict[str, Any]) -> dict[str, Any]:
+    meta = r_dict.get("metadata") or {}
+    return {
+        "rule_id": r_dict.get("rule_id"),
+        "rule_name": r_dict.get("rule_name"),
+        "description": r_dict.get("description"),
+        "condition_explanation": r_dict.get("condition_explanation", ""),
+        "priority": r_dict.get("priority"),
+        "conditions": r_dict.get("conditions"),
+        "logical_operator": r_dict.get("logical_operator"),
+        "action": r_dict.get("action"),
+        "enabled": r_dict.get("enabled"),
+        "provenance": meta.get("provenance") if isinstance(meta, dict) else None,
+    }
+
+
+def update_draft(
+    db: Session,
+    policy_id: str,
+    payload: PolicyDraftUpdate,
+    allow_approval_update: bool = False,
+) -> PolicyResponse:
     policy = get_policy_or_404(db, policy_id)
     actor = _actor_or_default(payload.actor)
 
@@ -139,11 +167,48 @@ def update_draft(db: Session, policy_id: str, payload: PolicyDraftUpdate) -> Pol
     if payload.fallback_action is not None:
         policy.fallback_action = payload.fallback_action.value
     if payload.rules is not None:
+        existing_by_id = {
+            r.get("rule_id"): r
+            for r in (policy.draft_rules or [])
+            if isinstance(r, dict) and r.get("rule_id")
+        }
         cleaned_rules = []
         for r in payload.rules:
             r_dict = r.model_dump(mode="json")
-            if isinstance(r_dict.get("metadata"), dict):
-                r_dict["metadata"].pop("incomplete_translation", None)
+            meta = r_dict.get("metadata") if isinstance(r_dict.get("metadata"), dict) else {}
+            meta.pop("incomplete_translation", None)
+
+            if not allow_approval_update:
+                prev = existing_by_id.get(r_dict.get("rule_id"))
+                prev_meta = (prev.get("metadata") or {}) if isinstance(prev, dict) else {}
+                prev_status = prev_meta.get("approval_status")
+                incoming_status = meta.get("approval_status")
+
+                if prev_status == "approved":
+                    if _substantive_rule_signature(r_dict) == _substantive_rule_signature(prev):
+                        # Unchanged approved rule: preserve existing approval metadata
+                        meta["approval_status"] = "approved"
+                        if "approved_by" in prev_meta:
+                            meta["approved_by"] = prev_meta["approved_by"]
+                        if "approved_at" in prev_meta:
+                            meta["approved_at"] = prev_meta["approved_at"]
+                    else:
+                        # Edited after approval: invalidate prior approval & disable execution
+                        meta["approval_status"] = "pending_review"
+                        meta.pop("approved_by", None)
+                        meta.pop("approved_at", None)
+                        meta["approval_invalidated_reason"] = (
+                            "Rule modified after approval; fresh manual approval required."
+                        )
+                        r_dict["enabled"] = False
+                elif incoming_status == "approved":
+                    # Prevent bypassing /approve-rules via PUT /api/policies/{id}
+                    meta["approval_status"] = "pending_review"
+                    meta.pop("approved_by", None)
+                    meta.pop("approved_at", None)
+                    r_dict["enabled"] = False
+
+            r_dict["metadata"] = meta
             cleaned_rules.append(r_dict)
         policy.draft_rules = cleaned_rules
         # Editing rules invalidates prior validation until re-validated
@@ -242,17 +307,26 @@ def publish_policy(
         actor_name,
         {"version_number": next_version, "change_summary": change_summary},
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise PolicyServiceError(
+            f"Version {next_version} already exists for policy '{policy.id}'.",
+            status_code=409,
+        ) from exc
     db.refresh(version)
     return version_to_response(version)
 
 
-def list_versions(db: Session, policy_id: str) -> list[PolicyVersionResponse]:
+def list_versions(db: Session, policy_id: str, limit: int = 50, offset: int = 0) -> list[PolicyVersionResponse]:
     get_policy_or_404(db, policy_id)
     rows = (
         db.query(PolicyVersion)
         .filter(PolicyVersion.policy_id == policy_id)
         .order_by(PolicyVersion.version_number.desc())
+        .offset(offset)
+        .limit(limit)
         .all()
     )
     return [version_to_response(v) for v in rows]
@@ -422,12 +496,14 @@ def compare_versions(
     )
 
 
-def list_audit_logs(db: Session, policy_id: str) -> list[PolicyAuditLog]:
+def list_audit_logs(db: Session, policy_id: str, limit: int = 50, offset: int = 0) -> list[PolicyAuditLog]:
     get_policy_or_404(db, policy_id)
     return (
         db.query(PolicyAuditLog)
         .filter(PolicyAuditLog.policy_id == policy_id)
         .order_by(PolicyAuditLog.created_at.desc())
+        .offset(offset)
+        .limit(limit)
         .all()
     )
 

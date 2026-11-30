@@ -1,0 +1,86 @@
+[
+  {
+    "id": "Q01",
+    "query": "What must a commercial bank Board-approved credit policy cover?",
+    "expected_document": "commercial_bank_credit.pdf",
+    "expected_topic": "Chapter II - Role of The Board / Clause 5",
+    "relevant_pages": [16, 17]
+  },
+  {
+    "id": "Q02",
+    "query": "What are the digital lending loss sharing arrangement rules in case of default for commercial banks?",
+    "expected_document": "commercial_bank_credit.pdf",
+    "expected_topic": "E. Loss sharing arrangement in case of default",
+    "relevant_pages": [26, 27, 28, 29, 30]
+  },
+  {
+    "id": "Q03",
+    "query": "What are the Loan to Value Ratio (LTV) limits for consumption loans against gold or silver for commercial banks?",
+    "expected_document": "commercial_bank_credit.pdf",
+    "expected_topic": "D. Loan to Value Ratio (LTV)",
+    "relevant_pages": [34, 35, 36]
+  },
+  {
+    "id": "Q04",
+    "query": "What are the restrictions and ceilings for lending against gold and silver collateral?",
+    "expected_document": "Lending Against Gold and Silver Collateral.pdf",
+    "expected_topic": "Restrictions and Ceilings",
+    "relevant_pages": [5, 6]
+  },
+  {
+    "id": "Q05",
+    "query": "How should gold or silver collateral be valued and assayed, and are precious stones included?",
+    "expected_document": "Lending Against Gold and Silver Collateral.pdf",
+    "expected_topic": "Valuation and Assaying of Gold and Silver collateral / Clause 18",
+    "relevant_pages": [6, 7]
+  },
+  {
+    "id": "Q06",
+    "query": "What are the collateral handling, storage, and release requirements after loan repayment for gold and silver?",
+    "expected_document": "Lending Against Gold and Silver Collateral.pdf",
+    "expected_topic": "G. Collateral Management / Release of Collateral after Repayment",
+    "relevant_pages": [9, 10]
+  },
+  {
+    "id": "Q07",
+    "query": "What must an NBFC Board-approved credit policy cover under Chapter II?",
+    "expected_document": "nbfc_credit_facilities.pdf",
+    "expected_topic": "Chapter II - Board Approved Policies / Clause 5",
+    "relevant_pages": [13]
+  },
+  {
+    "id": "Q08",
+    "query": "What are the NBFC digital lending LSP multi-lender offer display and customer protection requirements?",
+    "expected_document": "nbfc_credit_facilities.pdf",
+    "expected_topic": "B. Conduct and Customer Protection Requirements",
+    "relevant_pages": [15, 16, 17, 18]
+  },
+  {
+    "id": "Q09",
+    "query": "What are NBFC credit facilities rules and restrictions for lending against gold collateral?",
+    "expected_document": "nbfc_credit_facilities.pdf",
+    "expected_topic": "Chapter IV - Lending against Gold and Silver Collateral",
+    "relevant_pages": [29, 30, 31, 32]
+  },
+  {
+    "id": "Q10",
+    "query": "What Board-approved policies and review mechanisms are required for NBFC responsible business conduct?",
+    "expected_document": "nbfc_responsible_business.pdf",
+    "expected_topic": "Chapter II - Institutional Framework / Clause 7",
+    "relevant_pages": [6]
+  },
+  {
+    "id": "Q11",
+    "query": "What are the Fair Practices Code rules for NBFC loan applications, processing, and loan appraisal?",
+    "expected_document": "nbfc_responsible_business.pdf",
+    "expected_topic": "Chapter III - Responsible Lending Conduct / Fair Practices Code",
+    "relevant_pages": [7, 8]
+  },
+  {
+    "id": "Q12",
+    "query": "What are the rules for pre-payment charges and release of movable or immovable property documents by NBFCs?",
+    "expected_document": "nbfc_responsible_business.pdf",
+    "expected_topic": "F. Release of Movable / Immovable Property Documents",
+    "relevant_pages": [18, 19]
+  }
+]

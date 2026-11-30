@@ -140,6 +140,45 @@ def _extract_and_constraints(rule: RuleSchema) -> tuple[dict[str, Interval], dic
     return intervals, enums, False
 
 
+def _single_condition_can_match_constraints(
+    cond: RuleCondition,
+    intervals: dict[str, Interval],
+    enums: dict[str, set[str]],
+) -> bool:
+    """Return True if a single condition can be satisfied simultaneously with an AND-constraint map."""
+    spec = APPLICANT_FIELD_SPECS.get(cond.field)
+    if not spec:
+        return True
+    if spec["type"] in ("number", "integer") and cond.field in intervals:
+        iv = _condition_to_interval(cond)
+        if iv is not None:
+            return _intervals_overlap(iv, intervals[cond.field])
+    elif spec["type"] == "enum" and cond.field in enums:
+        dom = _enum_domain(cond, spec["allowed_values"])
+        if dom is not None:
+            return bool(dom & enums[cond.field])
+    return True
+
+
+def _single_conditions_overlap(c1: RuleCondition, c2: RuleCondition) -> bool:
+    if c1.field != c2.field:
+        return True
+    spec = APPLICANT_FIELD_SPECS.get(c1.field)
+    if not spec:
+        return True
+    if spec["type"] in ("number", "integer"):
+        iv1 = _condition_to_interval(c1)
+        iv2 = _condition_to_interval(c2)
+        if iv1 is not None and iv2 is not None:
+            return _intervals_overlap(iv1, iv2)
+    elif spec["type"] == "enum":
+        d1 = _enum_domain(c1, spec["allowed_values"])
+        d2 = _enum_domain(c2, spec["allowed_values"])
+        if d1 is not None and d2 is not None:
+            return bool(d1 & d2)
+    return True
+
+
 def _rules_can_co_match(r1: RuleSchema, r2: RuleSchema) -> bool:
     """Return True if there can exist an applicant satisfying both r1 and r2."""
     if not r1.conditions or not r2.conditions:
@@ -157,20 +196,59 @@ def _rules_can_co_match(r1: RuleSchema, r2: RuleSchema) -> bool:
         for field in set(en1.keys()) & set(en2.keys()):
             if not (en1[field] & en2[field]):
                 return False
+        return True
 
-    return True
+    if r1.logical_operator == LogicalOperator.OR and r2.logical_operator == LogicalOperator.AND:
+        return any(_single_condition_can_match_constraints(c, iv2, en2) for c in r1.conditions)
+
+    if r1.logical_operator == LogicalOperator.AND and r2.logical_operator == LogicalOperator.OR:
+        return any(_single_condition_can_match_constraints(c, iv1, en1) for c in r2.conditions)
+
+    # Both OR: co-match is possible if any pair of branches can co-match
+    return any(
+        _single_conditions_overlap(c1, c2)
+        for c1 in r1.conditions
+        for c2 in r2.conditions
+    )
+
+
+def _condition_subsumes_and(cond: RuleCondition, iv_l: dict[str, Interval], en_l: dict[str, set[str]]) -> bool:
+    spec = APPLICANT_FIELD_SPECS.get(cond.field)
+    if not spec:
+        return False
+    if spec["type"] in ("number", "integer"):
+        iv_h = _condition_to_interval(cond)
+        if iv_h is None or cond.field not in iv_l:
+            return False
+        return _interval_subsumes(iv_h, iv_l[cond.field])
+    if spec["type"] == "enum":
+        dom_h = _enum_domain(cond, spec["allowed_values"])
+        if dom_h is None or cond.field not in en_l:
+            return False
+        return en_l[cond.field].issubset(dom_h)
+    return False
 
 
 def _rule_subsumes(higher: RuleSchema, lower: RuleSchema) -> bool:
     """Return True if whenever `lower` matches an applicant, `higher` is guaranteed to match too."""
     if not higher.conditions or not lower.conditions:
         return False
-    if higher.logical_operator != LogicalOperator.AND or lower.logical_operator != LogicalOperator.AND:
+
+    iv_l, en_l, contra_l = _extract_and_constraints(lower)
+    if contra_l:
+        return False
+
+    # If `higher` is OR and `lower` is AND, `higher` subsumes `lower` if ANY branch of `higher` subsumes `lower`
+    if higher.logical_operator == LogicalOperator.OR:
+        if lower.logical_operator == LogicalOperator.AND:
+            return any(_condition_subsumes_and(c, iv_l, en_l) for c in higher.conditions)
+        return False
+
+    if lower.logical_operator != LogicalOperator.AND:
         return False
 
     iv_h, en_h, contra_h = _extract_and_constraints(higher)
-    iv_l, en_l, contra_l = _extract_and_constraints(lower)
-    if contra_h or contra_l:
+    if contra_h:
         return False
 
     # Every constraint in `higher` must be covered by `lower`
@@ -228,6 +306,20 @@ def validate_rules(rules: list[RuleSchema]) -> ValidationReport:
 
     # Per-rule checks
     for rule in rules:
+        if rule.metadata.get("approval_status") in ("pending_review", "rejected"):
+            findings.append(
+                ValidationFinding(
+                    severity=FindingSeverity.ERROR,
+                    category=FindingCategory.UNAPPROVED_RAG_RULE,
+                    affected_rule_ids=[rule.rule_id],
+                    explanation=(
+                        f"Rule {rule.rule_id} is an unapproved candidate rule "
+                        f"(status: {rule.metadata.get('approval_status')}) and cannot be executed or published."
+                    ),
+                    suggested_correction="Review and manually approve the candidate rule before validating and publishing.",
+                )
+            )
+
         if rule.metadata.get("incomplete_translation"):
             omitted_list = rule.metadata.get("omitted_conditions", [])
             findings.append(
@@ -293,7 +385,7 @@ def validate_rules(rules: list[RuleSchema]) -> ValidationReport:
                         suggested_correction="Use a numeric operator (greater_than, less_than, between, etc.).",
                     )
                 )
-            elif ftype in ("string", "enum") and cond.operator not in STRING_ENUM_OPERATORS:
+            elif ftype in ("string", "enum", "boolean") and cond.operator not in STRING_ENUM_OPERATORS:
                 findings.append(
                     ValidationFinding(
                         severity=FindingSeverity.ERROR,

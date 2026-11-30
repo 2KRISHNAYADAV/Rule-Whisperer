@@ -80,6 +80,14 @@ class OllamaService:
                 resp = client.post(f"{self.base_url}/api/chat", json=request_body)
                 resp.raise_for_status()
                 data = resp.json()
+        except httpx.TimeoutException as exc:
+            raise OllamaError(
+                f"Ollama request timed out after {self.timeout}s at {self.base_url}."
+            ) from exc
+        except httpx.ConnectError as exc:
+            raise OllamaError(
+                f"Ollama is unavailable at {self.base_url}. Ensure the local Ollama server is running."
+            ) from exc
         except httpx.HTTPError as exc:
             raise OllamaError(f"Failed to communicate with Ollama at {self.base_url}: {exc}") from exc
 

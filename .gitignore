@@ -17,6 +17,8 @@ htmlcov/
 *.sqlite3
 data/generated/*.csv
 data/generated/*.json
+data/documents/
+data/chroma/
 
 # Environment
 .env

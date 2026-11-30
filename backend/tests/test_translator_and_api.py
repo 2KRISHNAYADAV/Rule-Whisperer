@@ -1,7 +1,7 @@
 import json
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -217,9 +217,70 @@ def test_api_policy_lifecycle_publish_restrictions_and_compare(tmp_path):
         assert exp_resp.status_code == 200
         assert exp_resp.json()["applicant"]["applicant_id"] == "APP-0001"
 
-        # 10. Health endpoint
-        health_resp = client.get("/api/health")
-        assert health_resp.status_code == 200
-        assert health_resp.json()["database"]["connected"] is True
+        # 10. Health endpoint (mocked Ollama check so API test runs offline)
+        with patch(
+            "app.api.routes.OllamaService.check_health",
+            return_value={
+                "connected": True,
+                "base_url": "http://localhost:11434",
+                "configured_model": "qwen3.5:2b",
+                "model_available": True,
+                "available_models": ["qwen3.5:2b"],
+                "error": None,
+            },
+        ):
+            health_resp = client.get("/api/health")
+            assert health_resp.status_code == 200
+            assert health_resp.json()["database"]["connected"] is True
+            assert health_resp.json()["status"] == "healthy"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_health_endpoint_degraded_when_ollama_offline(tmp_path):
+    client = _create_test_client(tmp_path)
+    try:
+        with patch(
+            "app.api.routes.OllamaService.check_health",
+            return_value={
+                "connected": False,
+                "base_url": "http://localhost:11434",
+                "configured_model": "qwen3.5:2b",
+                "model_available": False,
+                "available_models": [],
+                "error": "Connection refused",
+            },
+        ):
+            resp = client.get("/api/health")
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["status"] == "degraded"
+            assert data["database"]["connected"] is True
+            assert data["ollama"]["connected"] is False
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_pagination_on_policies_and_audit_logs(tmp_path):
+    client = _create_test_client(tmp_path)
+    try:
+        created_ids = []
+        for idx in range(3):
+            resp = client.post("/api/policies", json={"name": f"Paginated Policy {idx}"})
+            assert resp.status_code == 201
+            created_ids.append(resp.json()["id"])
+
+        page1 = client.get("/api/policies?limit=2&offset=0").json()
+        page2 = client.get("/api/policies?limit=2&offset=2").json()
+        assert len(page1) == 2
+        assert len(page2) == 1
+
+        pid = created_ids[0]
+        client.put(f"/api/policies/{pid}", json={"description": "edit 1"})
+        client.put(f"/api/policies/{pid}", json={"description": "edit 2"})
+        logs_p1 = client.get(f"/api/policies/{pid}/audit-logs?limit=2&offset=0").json()
+        logs_p2 = client.get(f"/api/policies/{pid}/audit-logs?limit=2&offset=2").json()
+        assert len(logs_p1) == 2
+        assert len(logs_p2) == 1
     finally:
         app.dependency_overrides.clear()

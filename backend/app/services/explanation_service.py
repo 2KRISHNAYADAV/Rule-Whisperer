@@ -52,6 +52,15 @@ def explain_decision(
                 if failed:
                     explanation_lines.append(f"Rule {rule_eval.rule_id} ({rule_eval.rule_name}) failed: {'; '.join(failed)}")
 
+    evidence_references: list[dict] = []
+    rule_map = {r.rule_id: r for r in rules}
+    for rid in eval_result.matched_rule_ids:
+        r_obj = rule_map.get(rid)
+        if r_obj and isinstance(r_obj.metadata, dict) and r_obj.metadata.get("provenance"):
+            prov = dict(r_obj.metadata["provenance"])
+            prov["rule_id"] = rid
+            evidence_references.append(prov)
+
     return DecisionExplanationResponse(
         applicant=applicant,
         final_outcome=eval_result.final_outcome,
@@ -63,6 +72,7 @@ def explain_decision(
         failed_conditions=failed_conditions,
         conflict_detected=eval_result.conflict_detected,
         explanation_lines=explanation_lines,
+        evidence_references=evidence_references,
         summary=eval_result.reason,
         evaluated_rules=eval_result.evaluated_rules,
     )

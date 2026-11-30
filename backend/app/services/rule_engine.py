@@ -156,7 +156,9 @@ def evaluate_condition(condition: RuleCondition, applicant_data: dict[str, Any])
 
 def evaluate_rule(rule: RuleSchema, applicant_data: dict[str, Any]) -> RuleEvaluationResult:
     """Evaluate all conditions of a rule using its logical_operator (AND/OR)."""
-    if not rule.enabled:
+    approval_status = rule.metadata.get("approval_status") if isinstance(rule.metadata, dict) else None
+    is_unapproved = approval_status in ("pending_review", "rejected")
+    if not rule.enabled or is_unapproved:
         return RuleEvaluationResult(
             rule_id=rule.rule_id,
             rule_name=rule.rule_name,

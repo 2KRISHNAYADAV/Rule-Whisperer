@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 import uuid
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.session import Base
@@ -46,6 +46,9 @@ class PolicyVersion(Base):
     """Immutable snapshot of a published policy version."""
 
     __tablename__ = "policy_versions"
+    __table_args__ = (
+        UniqueConstraint("policy_id", "version_number", name="uq_policy_version_number"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     policy_id: Mapped[str] = mapped_column(String(36), ForeignKey("policies.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -75,3 +78,27 @@ class PolicyAuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     policy: Mapped["Policy"] = relationship("Policy", back_populates="audit_logs")
+
+
+class DecisionRecord(Base):
+    """Immutable audit record of a deterministic rule execution."""
+
+    __tablename__ = "decision_records"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    policy_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("policies.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    policy_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    applicant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    sanitized_input: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    executed_rule_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    matched_rule_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    winning_rule_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    final_outcome: Mapped[str] = mapped_column(String(32), nullable=False)
+    manual_review_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    rules_manually_approved: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    evidence_references: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    executed_by: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)

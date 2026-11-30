@@ -22,6 +22,15 @@ def calculate_foir(monthly_income: float, monthly_emi: float, monthly_obligation
     return round(((monthly_emi + monthly_obligations) / monthly_income) * 100.0, 2)
 
 
+def calculate_ltv(requested_loan_amount: float, collateral_value: float) -> float:
+    """Calculate Loan-to-Value Ratio (%) safely, preventing division by zero."""
+    if collateral_value <= 0:
+        raise ValueError("collateral_value must be greater than zero to calculate LTV")
+    if requested_loan_amount < 0:
+        raise ValueError("requested_loan_amount must be non-negative")
+    return round((requested_loan_amount / collateral_value) * 100.0, 2)
+
+
 def generate_synthetic_applicants(count: int = 1000, seed: int = 42) -> list[ApplicantRecord]:
     """Generate a reproducible dataset of explicitly synthetic loan applicants."""
     rng = random.Random(seed)

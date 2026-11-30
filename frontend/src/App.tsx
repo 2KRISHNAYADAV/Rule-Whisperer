@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  BookOpen,
   FileSearch,
   GitBranch,
   History,
@@ -14,6 +15,7 @@ import {
   Table2,
 } from "lucide-react";
 import { ApplicantSimulator } from "./components/ApplicantSimulator";
+import { BankingPolicySearch } from "./components/BankingPolicySearch";
 import { ConflictInspector } from "./components/ConflictInspector";
 import { DecisionExplanationView } from "./components/DecisionExplanationView";
 import { DecisionTable } from "./components/DecisionTable";
@@ -26,6 +28,7 @@ import type {
   ApplicantDecisionResult,
   AuditLog,
   DecisionExplanationResponse,
+  DecisionRecordResponse,
   DomainSchemaResponse,
   HealthResponse,
   Policy,
@@ -44,6 +47,7 @@ type PageKey =
   | "simulator"
   | "explanation"
   | "versions"
+  | "policy_search"
   | "settings";
 
 const NAV_ITEMS: { key: PageKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -56,6 +60,7 @@ const NAV_ITEMS: { key: PageKey; label: string; icon: React.ComponentType<{ clas
   { key: "simulator", label: "Applicant Simulator", icon: Play },
   { key: "explanation", label: "Decision Explanation", icon: FileSearch },
   { key: "versions", label: "Version History", icon: History },
+  { key: "policy_search", label: "Banking Policy Search", icon: BookOpen },
   { key: "settings", label: "Settings & AI Status", icon: Settings },
 ];
 
@@ -75,6 +80,8 @@ export default function App() {
   const [simulation, setSimulation] = useState<SimulationResponse | null>(null);
   const [selectedApplicant, setSelectedApplicant] = useState<ApplicantDecisionResult | null>(null);
   const [explanation, setExplanation] = useState<DecisionExplanationResponse | null>(null);
+  const [decisionRecords, setDecisionRecords] = useState<DecisionRecordResponse[]>([]);
+  const [executingAudit, setExecutingAudit] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [validating, setValidating] = useState(false);
@@ -94,10 +101,11 @@ export default function App() {
   }, []);
 
   const loadPolicyDetails = useCallback(async (id: string) => {
-    const [p, vers, logs] = await Promise.all([
+    const [p, vers, logs, decRecs] = await Promise.all([
       api.getPolicy(id),
       api.listVersions(id),
       api.listAuditLogs(id),
+      api.listDecisionRecords(id),
     ]);
     setActivePolicy(p);
     setDraftInstruction(p.draft_instruction);
@@ -105,6 +113,7 @@ export default function App() {
     setFallbackAction(p.fallback_action || "NO_MATCH");
     setVersions(vers);
     setAuditLogs(logs);
+    setDecisionRecords(decRecs);
   }, []);
 
   useEffect(() => {
@@ -277,12 +286,14 @@ export default function App() {
                 key={key}
                 type="button"
                 onClick={() => setPage(key)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded text-xs font-medium transition-colors cursor-pointer ${
-                  active ? "bg-[#287C79] text-white" : "text-slate-300 hover:bg-white/10 hover:text-white"
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium transition-all cursor-pointer ${
+                  active
+                    ? "bg-[#287C79] text-white shadow-xs"
+                    : "text-slate-300 hover:bg-white/10 hover:text-white"
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span>{label}</span>
+                <span className="truncate">{label}</span>
               </button>
             );
           })}
@@ -307,12 +318,12 @@ export default function App() {
       {/* Main content */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Policy:</label>
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Policy</label>
             <select
               value={selectedPolicyId}
               onChange={(e) => handleSelectPolicy(e.target.value)}
-              className="border border-slate-300 rounded px-3 py-1.5 text-sm font-medium text-[#142A3A] bg-white"
+              className="border border-slate-300 rounded-md px-3 py-1.5 text-sm font-medium text-[#142A3A] bg-white max-w-[260px] sm:max-w-[340px] truncate shadow-2xs"
             >
               {policies.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -323,7 +334,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowNewModal(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 rounded text-xs font-medium hover:bg-slate-50 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 rounded-md text-xs font-medium bg-white hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer shrink-0"
             >
               <Plus className="w-3.5 h-3.5" /> New Policy
             </button>
@@ -331,23 +342,24 @@ export default function App() {
 
           {activePolicy && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-mono text-slate-600 px-2 py-0.5 bg-[#F1F5F7] border border-slate-200 rounded">
+              <span className="font-mono text-slate-600 px-2.5 py-1 bg-[#F8FAFC] border border-slate-200 rounded-md">
                 Rules: <strong className="text-[#142A3A]">{draftRules.length}</strong>
               </span>
               <span
-                className={`px-2 py-0.5 rounded font-medium border ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium border ${
                   activePolicy.is_draft_validated
-                    ? "bg-[#287C79]/12 text-[#287C79] border-[#287C79]/30"
+                    ? "bg-[#287C79]/10 text-[#287C79] border-[#287C79]/30"
                     : "bg-[#D69A36]/15 text-[#9A6B16] border-[#D69A36]/40"
                 }`}
               >
+                <span className={`w-1.5 h-1.5 rounded-full ${activePolicy.is_draft_validated ? "bg-[#287C79]" : "bg-[#D69A36]"}`} />
                 {activePolicy.is_draft_validated ? "Validated" : "Draft (Unvalidated)"}
               </span>
               <span
-                className={`px-2 py-0.5 rounded font-mono font-medium border ${
+                className={`px-2.5 py-1 rounded-md font-mono font-medium border ${
                   activePolicy.published_version
                     ? "bg-[#142A3A] text-white border-[#142A3A]"
-                    : "bg-slate-100 text-slate-500 border-slate-300"
+                    : "bg-slate-100 text-slate-600 border-slate-300"
                 }`}
               >
                 {activePolicy.published_version ? `Published v${activePolicy.published_version}` : "Unpublished"}
@@ -355,6 +367,36 @@ export default function App() {
             </div>
           )}
         </header>
+
+        {/* Interactive 5-Step Workflow Bar */}
+        <div className="bg-[#F8FAFC] border-b border-slate-200 px-6 py-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="text-slate-400 font-semibold uppercase tracking-wider mr-1">Workflow:</span>
+          {[
+            { step: "1. PDFs & RAG", target: "policy_search" as PageKey },
+            { step: "2. Rules & Table", target: "decision_table" as PageKey },
+            { step: "3. Conflict Check", target: "conflicts" as PageKey },
+            { step: "4. Simulate", target: "simulator" as PageKey },
+            { step: "5. Explain & Audit", target: "explanation" as PageKey },
+          ].map((item, idx) => {
+            const isCurrent = page === item.target;
+            return (
+              <React.Fragment key={item.target}>
+                {idx > 0 && <span className="text-slate-300">→</span>}
+                <button
+                  type="button"
+                  onClick={() => setPage(item.target)}
+                  className={`px-2 py-0.5 rounded font-medium transition-colors cursor-pointer ${
+                    isCurrent
+                      ? "bg-[#287C79] text-white"
+                      : "text-slate-600 hover:bg-slate-200/70 hover:text-[#142A3A]"
+                  }`}
+                >
+                  {item.step}
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </div>
 
         <main className="flex-1 p-6 space-y-5 overflow-y-auto">
           {bannerError && (
@@ -578,7 +620,32 @@ export default function App() {
           )}
 
           {page === "explanation" && (
-            <DecisionExplanationView selectedResult={selectedApplicant} explanation={explanation} />
+            <DecisionExplanationView
+              selectedResult={selectedApplicant}
+              explanation={explanation}
+              decisionRecords={decisionRecords}
+              executingAudit={executingAudit}
+              onExecuteAudit={
+                activePolicy && selectedApplicant && simulation
+                  ? async () => {
+                      setExecutingAudit(true);
+                      try {
+                        const res = await api.executeDecision(
+                          activePolicy.id,
+                          selectedApplicant.applicant.applicant_id,
+                          simulation.summary.seed,
+                          simulation.summary.total_applicants,
+                          simulation.version_number
+                        );
+                        setExplanation(res.explanation);
+                        setDecisionRecords(await api.listDecisionRecords(activePolicy.id));
+                      } finally {
+                        setExecutingAudit(false);
+                      }
+                    }
+                  : undefined
+              }
+            />
           )}
 
           {page === "versions" && activePolicy && (
@@ -589,6 +656,13 @@ export default function App() {
               onPublish={handlePublish}
               onRestore={handleRestore}
               onCompare={handleCompare}
+            />
+          )}
+
+          {page === "policy_search" && (
+            <BankingPolicySearch
+              activePolicyId={activePolicy?.id}
+              onApprovedRules={activePolicy ? () => loadPolicyDetails(activePolicy.id) : undefined}
             />
           )}
 

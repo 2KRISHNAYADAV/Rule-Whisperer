@@ -1,11 +1,19 @@
 import type {
+  ApplicantDecisionResult,
   AuditLog,
   DecisionExplanationResponse,
+  DecisionRecordResponse,
   DomainSchemaResponse,
   HealthResponse,
   Policy,
   PolicyCompareResponse,
+  PolicyDocumentSummary,
   PolicyVersion,
+  RagGenerateRulesResponse,
+  RagIndexAllResponse,
+  RagIndexResponse,
+  RagSearchResponse,
+  RagStatusResponse,
   RuleSchema,
   RuleTranslationResponse,
   SimulationResponse,
@@ -110,4 +118,78 @@ export const api = {
         version_number: versionNumber ?? null,
       }),
     }),
+
+  listDocuments: (limit = 50, offset = 0) =>
+    request<PolicyDocumentSummary[]>(`/api/documents?limit=${limit}&offset=${offset}`),
+
+  uploadDocument: async (file: File): Promise<PolicyDocumentSummary> => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch("/api/documents/upload", { method: "POST", body: form });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const body = await res.json();
+        if (body?.detail) detail = String(body.detail);
+      } catch {
+        // ignore
+      }
+      throw new Error(detail);
+    }
+    return res.json() as Promise<PolicyDocumentSummary>;
+  },
+
+  getRagStatus: () => request<RagStatusResponse>("/api/rag/status"),
+
+  indexDocument: (documentId: string, forceReindex = false) =>
+    request<RagIndexResponse>(`/api/rag/index/${documentId}?force_reindex=${forceReindex}`, {
+      method: "POST",
+    }),
+
+  indexAllDocuments: (forceReindex = false) =>
+    request<RagIndexAllResponse>(`/api/rag/index-all?force_reindex=${forceReindex}`, {
+      method: "POST",
+    }),
+
+  searchPolicies: (query: string, topK = 5, documentIds?: string[] | null) =>
+    request<RagSearchResponse>("/api/rag/search", {
+      method: "POST",
+      body: JSON.stringify({
+        query,
+        top_k: topK,
+        document_ids: documentIds && documentIds.length > 0 ? documentIds : null,
+      }),
+    }),
+
+  generateRulesFromRag: (policyId: string, query: string, topK = 3, documentIds?: string[] | null, chunkIds?: string[] | null) =>
+    request<RagGenerateRulesResponse>(`/api/policies/${policyId}/generate-from-rag`, {
+      method: "POST",
+      body: JSON.stringify({
+        query,
+        top_k: topK,
+        document_ids: documentIds && documentIds.length > 0 ? documentIds : null,
+        chunk_ids: chunkIds && chunkIds.length > 0 ? chunkIds : null,
+      }),
+    }),
+
+  approveCandidateRules: (policyId: string, rules: RuleSchema[], appendToExisting = true) =>
+    request<Policy>(`/api/policies/${policyId}/approve-rules`, {
+      method: "POST",
+      body: JSON.stringify({ rules, append_to_existing: appendToExisting }),
+    }),
+
+  executeDecision: (policyId: string, applicantId: string, seed = 42, count = 1000, versionNumber?: number | null) =>
+    request<{ explanation: DecisionExplanationResponse; audit_record: DecisionRecordResponse }>("/api/decisions/execute", {
+      method: "POST",
+      body: JSON.stringify({
+        policy_id: policyId,
+        applicant_id: applicantId,
+        seed,
+        count,
+        version_number: versionNumber ?? null,
+      }),
+    }),
+
+  listDecisionRecords: (policyId: string, limit = 50, offset = 0) =>
+    request<DecisionRecordResponse[]>(`/api/policies/${policyId}/decision-records?limit=${limit}&offset=${offset}`),
 };
