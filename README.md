@@ -439,7 +439,8 @@ Interactive Swagger/OpenAPI docs: `http://127.0.0.1:8000/docs`
 | **Decision Rule Table** | ![Decision Rule Table](docs/screenshots/decision-table.png) |
 | **OpenAPI / Swagger Docs (`/docs`)** | ![OpenAPI Docs](docs/screenshots/openapi-docs.png) |
 | **Health Endpoint (`/api/health`)** | ![Health Endpoint JSON](docs/screenshots/health-api.png) |
-<img width="1872" height="817" alt="image" src="https://github.com/user-attachments/assets/9172f2d6-7412-4d7c-a263-ff27cca06d0c" />
+<img width="1882" height="847" alt="image" src="https://github.com/user-attachments/assets/c6ab769c-2332-4d38-8a46-c000daf34478" />
+
 
 ---
 
